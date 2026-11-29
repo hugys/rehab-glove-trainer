@@ -49,6 +49,10 @@ class FrameResult:
     hand_detected: bool
     confidence: float = 0.0                  # 0-1 handedness score of the tracked hand
     hand: str | None = None                  # "left" / "right" hand seen by the camera
+    side: str | None = None                  # "palm" / "back": side facing the camera
+    adjust: str | None = None                # how the hand should be adjusted, if at all:
+                                             # "show_palm" / "show_back" (other side than the
+                                             # reference), "tipped", "edge_on" (not flat)
     progress: float = 0.0                    # 0-100 %
     new_measurement: bool = False            # a fresh landmark result arrived with this frame
     landmarks: np.ndarray | None = None      # (N, 3) mm, display frame (current hand)
@@ -106,6 +110,9 @@ class RehabEngine(ABC):
         # "handheld": hand size measured continuously (the distance to the hand changes);
         # "stand": measured once while the hand is held still in the countdown, then fixed
         self.camera_mount = "handheld"
+        # side of the hand ("palm" / "back") the coming session's reference was recorded
+        # with, set by the UI so the prompt to turn the hand over shows before recording
+        self.expected_side: str | None = None
 
     # ---- camera ------------------------------------------------------------
     @abstractmethod

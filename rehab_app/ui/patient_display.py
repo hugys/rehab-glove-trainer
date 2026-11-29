@@ -8,7 +8,7 @@ from PySide6.QtWidgets import QHBoxLayout, QLabel, QVBoxLayout, QWidget
 from .. import config
 from ..config import APP_NAME, MOVEMENTS_BY_ID, session_duration_s
 from . import theme
-from .hands import hand_phrase, wrong_hand_text
+from .hands import hand_phrase
 from .widgets import (CameraView, FingerErrorPanel, MovementDemo, MovementProgressBar,
                       ReferenceHandView)
 
@@ -151,10 +151,11 @@ class PatientDisplay(QWidget):
     def update_frame(self, frame, phase: str, elapsed: float, duration: float):
         recording = phase in ("reference", "session")
         self.camera.set_frame(frame, recording=recording)
-        wrong = self.camera.wrong_hand()
-        if wrong and self._before_wrong is None:
-            self._before_wrong = (self.status.text(), self._status_color)
-            self.status.setText(wrong_hand_text(self.camera.expected_hand))
+        wrong = self.camera.warning()          # wrong hand, or the hand needs adjusting
+        if wrong:
+            if self._before_wrong is None:
+                self._before_wrong = (self.status.text(), self._status_color)
+            self.status.setText(wrong)
             self._status_style(theme.BAD)
         elif not wrong and self._before_wrong is not None:
             text, color = self._before_wrong            # put the previous message back

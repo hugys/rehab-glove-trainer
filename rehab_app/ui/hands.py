@@ -13,6 +13,20 @@ def wrong_hand_text(expected: str) -> str:
     return f"Wrong hand - use your {expected.upper()} hand"
 
 
+SIDE_NAME = {"palm": "palm", "back": "back of the hand"}
+ADJUST_TEXT = {
+    "show_palm": "Turn your hand over - show the PALM",            # as in the reference
+    "show_back": "Turn your hand over - show the BACK of the hand",
+    "tipped": "Hold your hand flat to the camera - it is tipped",
+    "edge_on": "Turn your hand to face the camera - it is side-on",
+}
+
+
+def side_phrase(side: str | None) -> str:
+    """side_phrase("back") -> "back of the hand towards the camera" ("" if unknown)."""
+    return f"{SIDE_NAME[side]} towards the camera" if side in SIDE_NAME else ""
+
+
 class HandTally:
     """Counts the hand the camera saw over one take / repetition (tracked results only)."""
 

@@ -8,7 +8,7 @@ from PySide6.QtWidgets import QSizePolicy, QWidget
 
 from ...config import LandmarkSet
 from .. import theme
-from ..hands import wrong_hand_text
+from ..hands import ADJUST_TEXT, wrong_hand_text
 
 
 class CameraView(QWidget):
@@ -24,6 +24,8 @@ class CameraView(QWidget):
         self._recording = False
         self._active = False
         self._hand: str | None = None
+        self._side: str | None = None
+        self._adjust: str | None = None
         self.expected_hand: str | None = None   # set by the page: shows "Wrong hand" if not
         self.mirror = True          # selfie view: what patients expect to see
         self.placeholder = "Camera off"
@@ -36,6 +38,8 @@ class CameraView(QWidget):
         self._recording = recording
         self._detected = frame.hand_detected
         self._hand = frame.hand if frame.hand_detected else None
+        self._side = frame.side if frame.hand_detected else None
+        self._adjust = frame.adjust if frame.hand_detected else None
         self._pts = frame.landmarks_px if frame.hand_detected else None
         if self._pts is not None and self.mirror:
             self._pts = np.column_stack([1.0 - self._pts[:, 0], self._pts[:, 1]])
@@ -62,11 +66,18 @@ class CameraView(QWidget):
         self._image = None
         self._pts = None
         self._hand = None
+        self._side = self._adjust = None
         self._countdown = None
         self.update()
 
     def wrong_hand(self) -> bool:
         return bool(self._hand and self.expected_hand and self._hand != self.expected_hand)
+
+    def warning(self) -> str | None:
+        """What the patient should change about the hand, most important first."""
+        if self.wrong_hand():
+            return wrong_hand_text(self.expected_hand)
+        return ADJUST_TEXT.get(self._adjust)
 
     # ---- painting ------------------------------------------------------------
     def _target_rect(self) -> QRectF:
@@ -119,7 +130,7 @@ class CameraView(QWidget):
 
         # which hand the camera sees (top left)
         if self._hand:
-            text = f"{self._hand.capitalize()} hand"
+            text = f"{self._hand.capitalize()} hand" + (f" · {self._side}" if self._side else "")
             p.setFont(QFont(self.font().family(), 12, QFont.Bold))
             tw = p.fontMetrics().horizontalAdvance(text) + 20
             chip = QRectF(r.left() + 10, r.top() + 10, tw, 26)
@@ -131,8 +142,8 @@ class CameraView(QWidget):
 
         if self._active and not self._detected:
             self._draw_banner(p, r, "Hand not detected - keep the hand in view", theme.WARN)
-        elif self.wrong_hand():
-            self._draw_banner(p, r, wrong_hand_text(self.expected_hand), theme.BAD)
+        elif self.warning():
+            self._draw_banner(p, r, self.warning(), theme.BAD)
         elif self._banner:
             self._draw_banner(p, r, self._banner, theme.ACCENT)
 
@@ -145,7 +156,8 @@ class CameraView(QWidget):
         p.end()
 
     def _draw_banner(self, p: QPainter, r: QRectF, text: str, color: str):
-        band = QRectF(r.left(), r.bottom() - 40, r.width(), 40)
+        # full widget width: a portrait picture is too narrow for the longer messages
+        band = QRectF(0, r.bottom() - 40, self.width(), 40)
         p.fillRect(band, theme.qcolor(color, 220))
         p.setPen(QColor("white"))
         p.setFont(QFont(self.font().family(), 12, QFont.Bold))

@@ -27,6 +27,14 @@ from ..config import FINGERS, LandmarkSet
 
 WRIST = 0
 MIDDLE_FINGER_MCP = 9          # hand-size reference for scale normalisation
+INDEX_MCP, PINKY_MCP = 5, 17   # palm width; with the wrist they tell palm from back
+
+# Hand orientation checks. Palm width / palm length in the picture is ~0.65-0.8 for a
+# hand held flat to the camera (measured on real recordings). It rises when the hand
+# tips towards or away from the camera (length shrinks) and falls when the hand turns
+# edge-on (width shrinks); the limits correspond to roughly 45 degrees.
+ASPECT_TIPPED = 1.05
+ASPECT_EDGE_ON = 0.50
 
 N_PROGRESS = 101               # samples on the 0-100 % progress axis (1 % steps)
 USE_Z = True                   # MediaPipe z is the noisiest axis; set False to test without it
@@ -84,6 +92,28 @@ def palm_length(pts21: np.ndarray, use_z: bool = False) -> float:
     for references that were recorded with it)."""
     d = np.asarray(pts21[MIDDLE_FINGER_MCP], dtype=float) - np.asarray(pts21[WRIST], dtype=float)
     return float(np.linalg.norm(d if use_z else d[:2]))
+
+
+def hand_side(pts21: np.ndarray, hand: str | None) -> str | None:
+    """Which side of the hand faces the camera: "palm" or "back".
+
+    From which way round wrist -> index knuckle -> pinky knuckle runs in the picture,
+    together with which hand it is (a left palm and a right back look the same way round).
+    Checked on real recordings of both hands, both sides. Image y points down."""
+    if hand not in ("left", "right"):
+        return None
+    a = pts21[INDEX_MCP][:2] - pts21[WRIST][:2]
+    b = pts21[PINKY_MCP][:2] - pts21[WRIST][:2]
+    cross = float(a[0] * b[1] - a[1] * b[0])
+    if cross == 0:
+        return None
+    return "palm" if (cross > 0) == (hand == "left") else "back"
+
+
+def palm_aspect(pts21: np.ndarray) -> float:
+    """Palm width / palm length in the picture (see ASPECT_TIPPED / ASPECT_EDGE_ON)."""
+    width = np.linalg.norm(pts21[INDEX_MCP][:2] - pts21[PINKY_MCP][:2])
+    return float(width / max(palm_length(pts21), 1e-6))
 
 
 def normalize_pose(pts21: np.ndarray, geom: Geometry, mirror: bool, scale: bool,

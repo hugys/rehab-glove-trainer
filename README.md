@@ -45,6 +45,10 @@ python main.py --engine mock        # simulated hand (no camera)
 python main.py --landmarks 15       # 15-point set (default 12)
 ```
 
+- **Hand orientation:** the app reads which side of the hand faces the camera (palm or
+  back) and whether the hand is held flat. In a session it asks the patient to turn the
+  hand over if the reference was recorded with the other side, and to hold it flat if it
+  is tipped or side-on (roughly 45° or more).
 - **Hand-held or on a stand:** *Settings → Camera & video → Camera is*. Hand-held: the hand
   size (wrist to middle knuckle in the picture) is measured continuously. On a stand: it is
   measured once in the countdown, while the hand is held still, and fixed for the

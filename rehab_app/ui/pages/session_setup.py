@@ -8,7 +8,7 @@ from PySide6.QtWidgets import (QComboBox, QDoubleSpinBox, QFormLayout, QHBoxLayo
 from ... import config
 from ...config import MOVEMENTS
 from ...engine.interface import SessionParams
-from ..hands import hand_phrase
+from ..hands import hand_phrase, side_phrase
 from ..widgets import MovementDemo, ReferenceHandView, with_info
 from .base import Page, button, card, heading, muted
 
@@ -176,8 +176,11 @@ class SessionSetupPage(Page):
         self.demo.set_movement(mid)
         self.demo.set_duration(duration)
         if row is not None:
+            side = side_phrase(ref.meta.get("side")) if ref is not None else ""
             self.ref_info.setText(f"Using reference from {row['created_at'][:16].replace('T', ' ')}"
-                                  f" ({row['n_takes']} take{'s' if row['n_takes'] != 1 else ''})")
+                                  f" ({row['n_takes']} take{'s' if row['n_takes'] != 1 else ''})"
+                                  + (f" · recorded with the {side}: hold the hand the same way"
+                                     if side else ""))
         else:
             self.ref_info.setText("Record a reference for this movement first.")
 

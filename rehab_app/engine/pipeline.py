@@ -20,10 +20,12 @@ from . import tracking_core as tc
 from .interface import EngineError, FrameResult, ReferenceTrajectory, RehabEngine, SessionParams
 
 MIN_TAKE_FRAMES = 10
+SIDE_NAME = {"palm": "palm", "back": "back of the hand"}
 SIZE_NOT_FIXED = ("Hand size could not be measured in the countdown (keep the hand still and in "
                   "view); it was measured continuously instead.")
-HAND_VOTES = 15                # handedness = majority of the last results...
-HAND_MIN_VOTES = 5             # ...once there are at least this many
+HAND_VOTES = 20                # handedness = majority of the last results...
+HAND_MIN_VOTES = 10            # ...once there are at least this many (~0.3 s): the first,
+                               # often blurred, frames of a movement get mislabelled
 HAND_MIN_SCORE = 0.6           # results the tracker is unsure about don't vote
 # Hand size (wrist -> middle knuckle in the picture)
 PALM_SMOOTH = 9                # hand-held: median of the last results (~0.3 s)
@@ -67,6 +69,10 @@ class PipelineEngine(RehabEngine):
         self._align = True                         # rotate hands upright (see normalize_pose)
         self._axis: tc.MovementAxis | None = None
         self._hand_votes: deque = deque(maxlen=HAND_VOTES)
+        self._side_votes: deque = deque(maxlen=HAND_VOTES)
+        self._aspect: deque = deque(maxlen=HAND_VOTES)
+        self._take_side: Counter = Counter()       # side seen during the current take
+        self._take_sides: list[str | None] = []
         self._palm_recent: deque = deque(maxlen=PALM_SMOOTH)
         self._palm_still: deque = deque(maxlen=PALM_LOCK_WINDOW)   # from the countdown
         self._palm_fixed: float | None = None      # stand: the size the recording uses
@@ -123,9 +129,35 @@ class PipelineEngine(RehabEngine):
             return None
         return Counter(self._hand_votes).most_common(1)[0][0]
 
+    def _orientation(self, m: Measurement) -> tuple[str | None, str | None]:
+        """(side facing the camera, adjustment to ask for), smoothed like the handedness."""
+        if not m.detected:
+            self._side_votes.clear()
+            self._aspect.clear()
+            return None, None
+        if m.new_pts21 is not None:
+            side = tc.hand_side(m.new_pts21, m.hand) if m.confidence >= HAND_MIN_SCORE else None
+            if side:
+                self._side_votes.append(side)
+            self._aspect.append(tc.palm_aspect(m.new_pts21))
+        if len(self._side_votes) < HAND_MIN_VOTES:
+            return None, None
+        side = Counter(self._side_votes).most_common(1)[0][0]
+        aspect = float(np.median(self._aspect))
+        if self.expected_side and side != self.expected_side:
+            return side, f"show_{self.expected_side}"
+        if aspect > tc.ASPECT_TIPPED:
+            return side, "tipped"
+        if aspect < tc.ASPECT_EDGE_ON:
+            return side, "edge_on"
+        return side, None
+
     def _base_frame(self, m: Measurement, progress: float, new: bool) -> FrameResult:
         px = m.overlay_px[self._rows] if (m.overlay_px is not None and m.detected) else None
-        return FrameResult(image=m.image, hand_detected=m.detected, confidence=m.confidence,
+        side, adjust = self._orientation(m)
+        if new and side:
+            self._take_side[side] += 1
+        return FrameResult(side=side, adjust=adjust, image=m.image, hand_detected=m.detected, confidence=m.confidence,
                            hand=self._hand(m), progress=progress, new_measurement=new,
                            landmarks_px=px, size_fixed=self._palm_fixed is not None)
 
@@ -149,10 +181,12 @@ class PipelineEngine(RehabEngine):
         self._hand_mm = hand_size_mm or config.HAND_SIZE_DEFAULT_MM   # drawing only
         self._takes = []
         self._take_fixed: list[bool] = []
+        self._take_sides = []
         self._palm_legacy = False
 
     def start_take(self, take_index: int):
         self._take_times, self._take_poses = [], []
+        self._take_side.clear()
         self._fix_size()
         self._hand_votes.clear()
         self._on_phase_start()
@@ -183,10 +217,18 @@ class PipelineEngine(RehabEngine):
         fixed = self._palm_fixed is not None
         if self.camera_mount == "stand" and not fixed:
             warning = ((warning + " ") if warning else "") + SIZE_NOT_FIXED
+        side = self._take_side.most_common(1)[0][0] if self._take_side else None
+        first = next((s for s in self._take_sides if s), None)
+        if side and first and side != first:
+            warning = ((warning + " ") if warning else "") + (
+                f"This take shows the {SIDE_NAME[side]}, but the first take showed the "
+                f"{SIDE_NAME[first]} - redo so all takes show the same side.")
+        self._take_sides.append(side)
         self._takes.append(tc.resample_to_progress(times, self._take_poses, self._duration))
         self._take_fixed.append(fixed)
         self._palm_fixed = None
-        return {"frames": n, "fps": n / self._duration, "warning": warning, "size_fixed": fixed}
+        return {"frames": n, "fps": n / self._duration, "warning": warning, "size_fixed": fixed,
+                "side": side}
 
     def finish_reference(self) -> ReferenceTrajectory:
         if not self._takes:
@@ -199,6 +241,8 @@ class PipelineEngine(RehabEngine):
             n_takes=len(self._takes), units="hand", source_hand=self._source_hand,
             meta={"engine": type(self).__name__, "mirrored": True, "scale_normalized": True,
                   "aligned": True, "size_2d": True, "size_fixed": list(self._take_fixed),
+                  "side": next((s for s in self._take_sides if s), None),
+                  "take_sides": list(self._take_sides),
                   "duration_s": self._duration})
 
     # ---- session -------------------------------------------------------------

@@ -12,7 +12,7 @@ from ...data.video import video_path
 from ...hardware import servo_motion
 from ...hardware.servo_link import format_line
 from .. import theme
-from ..hands import HandTally, hand_phrase
+from ..hands import ADJUST_TEXT, HandTally, hand_phrase, side_phrase
 from ..video_player import play_video
 from ..units import fmt_err
 from ..widgets import (CameraView, FingerErrorPanel, HandComparisonView, MovementProgressBar,
@@ -48,7 +48,7 @@ class LiveSessionPage(Page):
         self._rep_assisted: set[str] = set()
         self._prev_states: dict[str, str] = {}
         self._tally = HandTally()
-        self._wrong_logged = False
+        self._adjust_logged: set[str] = set()
         self._size_logged = False
 
         self.title_lbl = heading("")
@@ -132,9 +132,13 @@ class LiveSessionPage(Page):
         m = MOVEMENTS_BY_ID[reference.movement_id]
         dur = config.session_duration_s(params.speed_pct)
         self.title_lbl.setText(f"Session · {m.name}")
+        # the side of the hand the reference shows: the engine asks for the same one
+        side = reference.meta.get("side")
+        self.ctx.engine.expected_side = side
         p = self.ctx.patient()
         self.subtitle.setText(
-            f"{p['name']} · {hand_phrase('affected', p['affected_hand'])} · "
+            f"{p['name']} · {hand_phrase('affected', p['affected_hand'])}"
+            f"{', ' + side_phrase(side) if side else ''} · "
             f"speed {params.speed_pct:.0f}% ({dur:.1f} s) · {reps} reps · "
             f"threshold {fmt_err(params.threshold_pct, units='move')} of movement · "
             f"assist after {params.stall_window_s:.1f} s stall (grace {params.start_grace_s:.1f} s)")
@@ -158,6 +162,7 @@ class LiveSessionPage(Page):
         self.ctx.worker.open_camera()
 
     def on_leave(self):
+        self.ctx.engine.expected_side = None
         self._next_timer.stop()
         self.ctx.worker.abort()
         self.ctx.servo.release_all()
@@ -215,8 +220,8 @@ class LiveSessionPage(Page):
         self._rep_assisted = set()
         self._prev_states = {}
         self._tally.reset()
-        self._wrong_logged = False
         self._size_logged = False
+        self._adjust_logged = set()
         self.progress.reset()
         self.progress.set_color(theme.ACCENT)
         self._update_buttons()
@@ -280,10 +285,9 @@ class LiveSessionPage(Page):
             self._size_logged = True
             self._event(f"  Rep {self.rep + 1}: hand size not measured in the countdown (hand "
                         f"not still / not in view) - measured continuously", theme.WARN)
-        if self.camera.wrong_hand() and not self._wrong_logged:
-            self._wrong_logged = True
-            self._event(f"  Rep {self.rep + 1}: wrong hand - the camera sees the {frame.hand} "
-                        f"hand, the session needs the {self.ctx.affected_hand()} hand", theme.BAD)
+        if frame.adjust and frame.adjust not in self._adjust_logged:
+            self._adjust_logged.add(frame.adjust)
+            self._event(f"  Rep {self.rep + 1}: {ADJUST_TEXT[frame.adjust]}", theme.WARN)
         if frame.overall_error_pct is not None:
             self.v_err.setText(fmt_err(frame.overall_error_pct, units="move"))
             # the error only shrinks as the fingers get further: the last value is the rep's

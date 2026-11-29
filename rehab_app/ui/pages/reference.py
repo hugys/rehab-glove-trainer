@@ -16,7 +16,7 @@ from ... import config
 from ...config import MOVEMENTS, MOVEMENTS_BY_ID, REF_DURATION_S
 from ...data.video import video_path
 from .. import theme
-from ..hands import HandTally, hand_phrase
+from ..hands import SIDE_NAME, HandTally, hand_phrase
 from ..video_player import play_video
 from ..widgets import CameraView, Collapsible, MovementDemo, MovementProgressBar, with_info
 from .base import Page, button, card, heading, muted
@@ -158,6 +158,7 @@ class ReferencePage(Page):
             self.movement.setCurrentIndex(self.movement.findData(movement_id))
         self.camera.mirror = self.ctx.mirror_preview()
         self.camera.expected_hand = self.ctx.healthy_hand()
+        self.ctx.engine.expected_side = None       # a reference may show either side
         self.hand_label.setText(
             f"<b>Use the {hand_phrase('unaffected', self.ctx.healthy_hand()).upper()}</b>")
         self._movement_changed()
@@ -290,6 +291,9 @@ class ReferencePage(Page):
                           for i, h in enumerate(self._take_hands))
         info = [f"{ref.n_takes} take(s) averaged. Expected the {expected} hand - recorded: "
                 f"{hands}."]
+        if ref.meta.get("side"):
+            info.append(f"Recorded with the {SIDE_NAME[ref.meta['side']]} towards the camera; "
+                        f"sessions will ask for the same side.")
         if ref.rom is not None:
             info.append("Fingertip range of motion: " + ", ".join(
                 (f"{f} {r * hand:.0f} mm" if hand else f"{f} {r * 100:.0f} %")

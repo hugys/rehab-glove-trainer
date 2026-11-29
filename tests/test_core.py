@@ -553,3 +553,54 @@ def test_closed_fist_with_noisy_depth_is_not_at_the_end_position():
     assert "done" not in states
     cmds, states = sa.update(fist, open_hand, 0.1, force=True)
     assert states == ["assisting"] * 5 and cmds == [tc.CCW] * 5     # extend
+
+
+def _flat_hand(hand="right", side="back"):
+    """21 points of a flat hand, fingers up (image y down). Only wrist and knuckles matter."""
+    pts = np.zeros((21, 3))
+    pts[0] = [100, 300, 0]
+    # a right hand seen from the back has the index knuckle on the left of the picture
+    index_left = (hand == "right") == (side == "back")
+    pts[5] = [70 if index_left else 130, 200, 0]
+    pts[9] = [95 if index_left else 105, 190, 0]
+    pts[17] = [130 if index_left else 70, 215, 0]
+    return pts
+
+
+@pytest.mark.parametrize("hand", ["left", "right"])
+@pytest.mark.parametrize("side", ["palm", "back"])
+def test_hand_side(hand, side):
+    assert tc.hand_side(_flat_hand(hand, side), hand) == side
+    assert tc.hand_side(_flat_hand(hand, side), None) is None
+
+
+def test_palm_aspect_flags_a_hand_that_is_not_flat():
+    flat = _flat_hand()
+    assert tc.ASPECT_EDGE_ON < tc.palm_aspect(flat) < tc.ASPECT_TIPPED
+    tipped = flat.copy()
+    tipped[:, 1] = 300 + (flat[:, 1] - 300) * 0.4      # palm length shrinks in the picture
+    assert tc.palm_aspect(tipped) > tc.ASPECT_TIPPED
+    edge = flat.copy()
+    edge[:, 0] = 100 + (flat[:, 0] - 100) * 0.4        # palm width shrinks
+    assert tc.palm_aspect(edge) < tc.ASPECT_EDGE_ON
+
+
+def test_session_asks_for_the_side_the_reference_was_recorded_with():
+    ls = LandmarkSet.from_preset("12")
+    eng = MockEngine(ls)
+    eng._rng = np.random.default_rng(0)
+    ref = _record(eng, "open_fist")
+    side = ref.meta["side"]
+    assert side in ("palm", "back") and ref.meta["take_sides"] == [side]
+    eng.expected_side = side
+    eng.start_session(ref, SessionParams(100, 15, None, 1.0, 4.0, 10.0))
+    frames = [eng.session_frame(i / 30) for i in range(1, 40)]
+    assert frames[-1].side == side and frames[-1].adjust is None
+    eng.expected_side = "palm" if side == "back" else "back"
+    fr = eng.session_frame(40 / 30)
+    assert fr.adjust == f"show_{eng.expected_side}"
+
+
+def test_glove_connected_from_the_stored_link_status():
+    from rehab_app.ui.pages.results import glove_connected
+    assert not glove_connected(NullServoLink().status()) and not glove_connected(None)
