@@ -14,6 +14,15 @@ from rehab_app.engine.mock_engine import MockEngine
 from rehab_app.hardware.servo_link import NullServoLink, format_line
 
 
+@pytest.fixture(autouse=True)
+def _seeded_mock(monkeypatch):
+    """The simulated hand loses about 1 % of detections at random. Unseeded, that made a
+    test fail once in a few dozen runs (e.g. when the very first frame had no hand)."""
+    real = np.random.default_rng
+    monkeypatch.setattr(np.random, "default_rng",
+                        lambda seed=None: real(20261202 if seed is None else seed))
+
+
 @pytest.mark.parametrize("speed,expected", [(100, 4.0), (50, 8.0), (200, 2.0), (25, 16.0)])
 def test_session_duration(speed, expected):
     assert config.session_duration_s(speed) == pytest.approx(expected)
