@@ -194,12 +194,15 @@ class SettingsDialog(QDialog):
         same = (want and isinstance(ctx.servo, SerialServoLink) and ctx.servo.connected
                 and ctx.servo.port == port) or (not want and isinstance(ctx.servo, NullServoLink))
         if not same:
+            stopped = ctx.servo.stopped        # a new link must not undo an emergency stop
             ctx.servo.close()
             ctx.servo = NullServoLink()
+            ctx.servo.stopped = stopped
             if want:
                 QGuiApplication.setOverrideCursor(Qt.WaitCursor)
                 try:
                     ctx.servo = SerialServoLink(port, baud)
+                    ctx.servo.stopped = stopped
                 except Exception as e:
                     QMessageBox.warning(self, "Glove link", f"Could not open {port}:\n{e}")
                 finally:

@@ -635,3 +635,26 @@ def test_repetition_ends_on_time_without_a_glove(qtbot=None):
             assert out is None and done and done[-1] == pytest.approx(expected, abs=0.05)
         else:
             assert out is job                          # runs on while the glove finishes
+
+
+def test_emergency_stop_latches_until_cleared():
+    from rehab_app.hardware.servo_link import ServoLink
+    written = []
+
+    class Recording(ServoLink):
+        def _write(self, line):
+            written.append(line)
+
+    link = Recording(hz=1000)
+    flex = {f: 1 for f in FINGERS}
+    link.send(flex, force=True)
+    assert written[-1] == format_line([1] * 5)
+    link.emergency_stop()
+    assert link.stopped and written[-3:] == [format_line([0] * 5)] * 3
+    link.send(flex, force=True)                        # session logic keeps asking to move
+    assert written[-1] == format_line([0] * 5) and link.last_codes == [0] * 5
+    link.release_all()
+    assert link.stopped                                # nothing but clear_stop() re-enables
+    link.clear_stop()
+    link.send(flex, force=True)
+    assert written[-1] == format_line([1] * 5)

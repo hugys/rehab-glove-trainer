@@ -94,6 +94,15 @@ A **patient view** opens on a second monitor (F11/Esc toggles full screen). It s
 demo, the countdown, a large progress bar, and finger lights. A finger gets a purple ring
 plus "glove helping" when it is being assisted.
 
+## Emergency stop
+
+A red **STOP GLOVE** button is on every clinician screen and a large **STOP** button on the
+patient view; during a session the space bar does the same. It sends "hold" to all motors
+at once, ends the running repetition, and latches: every further motor command is replaced
+by "hold" and no repetition can start until the clinician presses **Re-enable glove** and
+confirms. Stop holds the motors where they are; it does not make them let go of the
+fingers (the firmware has no "release" command yet).
+
 ## Glove assist (motors)
 
 The script's `StallAssist` is used as-is, per finger:

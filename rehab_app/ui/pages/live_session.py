@@ -204,6 +204,13 @@ class LiveSessionPage(Page):
     def _start_rep(self):
         if self._running or self.rep >= self.reps:
             return
+        if self.ctx.servo.stopped:
+            self._next_timer.stop()
+            QMessageBox.information(self, "Glove stopped",
+                                    "The glove was stopped. Re-enable it in the red bar at the "
+                                    "top before starting a repetition.")
+            self._update_buttons()
+            return
         prm = self.params
         if self.session_id is None:
             self.session_id = self.ctx.db.create_session(
@@ -233,11 +240,21 @@ class LiveSessionPage(Page):
                 if self.ctx.record_videos() else None)
         self.ctx.worker.run_repetition(self.reference, prm, path)
 
-    def _abort_rep(self):
+    def on_emergency_stop(self):
+        """STOP was pressed (the glove is already stopped): end the repetition."""
+        was_running = self._running or self._next_timer.isActive()
+        self._abort_rep(log=False)
+        self.fingers.clear()                      # no stale "ASSIST" chip left on screen
+        self.v_servo.setText("STOPPED")
+        self._event(f"■ STOP pressed{f' during rep {self.rep + 1}' if was_running else ''} - "
+                    f"glove stopped until re-enabled", theme.BAD)
+
+    def _abort_rep(self, log: bool = True):
         self._next_timer.stop()
         if self._running:
             self.ctx.worker.abort()
-            self._event(f"Rep {self.rep + 1} aborted", theme.WARN)
+            if log:
+                self._event(f"Rep {self.rep + 1} aborted", theme.WARN)
         self._running = False
         self._buffer = []
         self.ctx.servo.release_all()

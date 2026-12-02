@@ -1,9 +1,9 @@
 """Patient-facing window: big, simple, readable from a distance. Meant for a second monitor."""
 from __future__ import annotations
 
-from PySide6.QtCore import Qt
+from PySide6.QtCore import Qt, Signal
 from PySide6.QtGui import QGuiApplication
-from PySide6.QtWidgets import QHBoxLayout, QLabel, QVBoxLayout, QWidget
+from PySide6.QtWidgets import QHBoxLayout, QLabel, QPushButton, QVBoxLayout, QWidget
 
 from .. import config
 from ..config import APP_NAME, MOVEMENTS_BY_ID, session_duration_s
@@ -14,6 +14,8 @@ from .widgets import (CameraView, FingerErrorPanel, MovementDemo, MovementProgre
 
 
 class PatientDisplay(QWidget):
+    stop_requested = Signal()          # the patient pressed STOP
+
     def __init__(self, landmark_set):
         super().__init__(None, Qt.Window)
         self.setWindowTitle(f"{APP_NAME} - Patient View")
@@ -67,6 +69,20 @@ class PatientDisplay(QWidget):
         lay.addWidget(self.progress)
         lay.addWidget(self.fingers)
         lay.addWidget(self.legend)
+        # Emergency stop for the patient: always there, large enough to hit quickly
+        self.stop_btn = QPushButton("■  STOP")
+        self.stop_btn.setCursor(Qt.PointingHandCursor)
+        self.stop_btn.setStyleSheet(
+            f"QPushButton {{ background: {theme.BAD}; color: white; border: 3px solid #8f1f1f; "
+            f"border-radius: 14px; font-size: 34px; font-weight: 800; padding: 14px 60px; }}"
+            f"QPushButton:hover {{ background: #b93030; }}")
+        self.stop_btn.clicked.connect(self.stop_requested)
+        row = QHBoxLayout()
+        row.addStretch()
+        row.addWidget(self.stop_btn)
+        row.addStretch()
+        lay.addLayout(row)
+        self._stopped = False
 
         self.show_idle()
 
@@ -151,6 +167,8 @@ class PatientDisplay(QWidget):
     def update_frame(self, frame, phase: str, elapsed: float, duration: float):
         recording = phase in ("reference", "session")
         self.camera.set_frame(frame, recording=recording)
+        if self._stopped:
+            return                                # only the stop message until re-enabled
         wrong = self.camera.warning()          # wrong hand, or the hand needs adjusting
         if wrong:
             if self._before_wrong is None:
@@ -181,9 +199,24 @@ class PatientDisplay(QWidget):
             if phase == "session" and frame.finger_error_pct:
                 self.fingers.set_values(frame.finger_error_pct, states)
 
+    def set_stopped(self, stopped: bool):
+        """The glove was stopped (by either screen) / re-enabled by the therapist."""
+        self._stopped = stopped
+        self._before_wrong = None
+        self.ref_hand.set_progress(None)
+        self.camera.set_countdown(None)
+        if stopped:
+            self.fingers.clear()                  # no stale "glove helping" left on screen
+            self.progress.reset()
+        self.status.setText("Stopped - the glove is not moving. Please wait for your therapist."
+                            if stopped else "")
+        self._status_style(theme.BAD if stopped else None)
+
     def set_status(self, text: str, color: str | None = None):
         self.ref_hand.set_progress(None)          # rep over -> back to looping preview
         self._before_wrong = None
+        if self._stopped:
+            return                                # the stop message stays until re-enabled
         self.status.setText(text)
         self._status_style(color)
         if color:
