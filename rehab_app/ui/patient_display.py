@@ -3,7 +3,8 @@ from __future__ import annotations
 
 from PySide6.QtCore import Qt, Signal
 from PySide6.QtGui import QGuiApplication
-from PySide6.QtWidgets import QHBoxLayout, QLabel, QPushButton, QVBoxLayout, QWidget
+from PySide6.QtWidgets import (QFrame, QHBoxLayout, QLabel, QPushButton, QScrollArea, QVBoxLayout,
+                               QWidget)
 
 from .. import config
 from ..config import APP_NAME, MOVEMENTS_BY_ID, session_duration_s
@@ -59,8 +60,11 @@ class PatientDisplay(QWidget):
         self.legend.setStyleSheet(f"font-size: 20px; color: {theme.MUTED};")
         self.legend.hide()
 
-        lay = QVBoxLayout(self)
-        lay.setContentsMargins(40, 30, 40, 30)
+        # The content sits in a scroll area so the window can be made small; the STOP
+        # button stays outside it, always in view.
+        body = QWidget()
+        lay = QVBoxLayout(body)
+        lay.setContentsMargins(40, 30, 40, 10)
         lay.setSpacing(18)
         lay.addWidget(self.title)
         lay.addWidget(self.instruction)
@@ -78,10 +82,20 @@ class PatientDisplay(QWidget):
             f"QPushButton:hover {{ background: #b93030; }}")
         self.stop_btn.clicked.connect(self.stop_requested)
         row = QHBoxLayout()
+        row.setContentsMargins(0, 6, 0, 20)
         row.addStretch()
         row.addWidget(self.stop_btn)
         row.addStretch()
-        lay.addLayout(row)
+        scroll = QScrollArea()
+        scroll.setWidgetResizable(True)
+        scroll.setFrameShape(QFrame.NoFrame)
+        scroll.setWidget(body)
+        outer = QVBoxLayout(self)
+        outer.setContentsMargins(0, 0, 0, 0)
+        outer.setSpacing(0)
+        outer.addWidget(scroll, 1)
+        outer.addLayout(row)
+        self.setMinimumSize(480, 360)
         self._stopped = False
 
         self.show_idle()

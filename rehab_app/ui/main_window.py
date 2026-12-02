@@ -5,7 +5,7 @@ from PySide6.QtCore import QEvent, Qt
 from PySide6.QtGui import QAction, QKeySequence
 from PySide6.QtWidgets import (QAbstractSpinBox, QApplication, QComboBox, QFrame, QHBoxLayout,
                                QLabel, QLineEdit, QMainWindow, QMessageBox, QPlainTextEdit,
-                               QStackedWidget, QTextEdit, QVBoxLayout, QWidget)
+                               QScrollArea, QStackedWidget, QTextEdit, QVBoxLayout, QWidget)
 
 from ..config import APP_NAME
 from ..data import export
@@ -20,6 +20,8 @@ from .pages.results import ResultsPage
 from .pages.session_setup import SessionSetupPage
 from .settings_dialog import SettingsDialog
 
+COMPACT_BELOW = 1240       # px: narrower than this, the top bar shows only its buttons
+
 NEEDS_PATIENT = {"home", "reference", "setup", "live", "results"}
 
 
@@ -29,6 +31,7 @@ class MainWindow(QMainWindow):
         self.ctx = ctx
         self.setWindowTitle(f"{APP_NAME} - Clinician")
         self.resize(1400, 900)
+        self.setMinimumSize(760, 520)
 
         self.pages = {
             "patients": PatientsPage(ctx, self.navigate),
@@ -39,8 +42,16 @@ class MainWindow(QMainWindow):
             "results": ResultsPage(ctx, self.navigate),
         }
         self.stack = QStackedWidget()
+        # Each page sits in a scroll area, so the window can be made much smaller than a
+        # page's content (which is taller than a laptop screen for the live session).
+        self._frames = {}
         for p in self.pages.values():
-            self.stack.addWidget(p)
+            frame = QScrollArea()
+            frame.setWidgetResizable(True)
+            frame.setFrameShape(QFrame.NoFrame)
+            frame.setWidget(p)
+            self._frames[p] = frame
+            self.stack.addWidget(frame)
         self.current = None
 
         # ---- top bar
@@ -69,6 +80,9 @@ class MainWindow(QMainWindow):
         badge.setStyleSheet(f"background: {color}; color: white; border-radius: 4px; "
                             "padding: 3px 6px; font-weight: 600; font-size: 12px;")
         bl.addWidget(badge)
+        # dropped from the top bar when the window is narrow, so the buttons (STOP above
+        # all) are never cut off
+        self._bar_extras = (title, self.patient_label, badge)
         bl.addWidget(button("Patient view", slot=self.show_patient_display))
         bl.addWidget(button("Settings", slot=self.open_settings))
         bl.addSpacing(12)
@@ -113,6 +127,12 @@ class MainWindow(QMainWindow):
             ctx.patient_display.stop_requested.connect(self.emergency_stop)
         QApplication.instance().installEventFilter(self)
         self.navigate("patients")
+
+    def resizeEvent(self, e):
+        super().resizeEvent(e)
+        roomy = self.width() >= COMPACT_BELOW
+        for w in self._bar_extras:
+            w.setVisible(roomy)
 
     # ---- emergency stop --------------------------------------------------------
     def emergency_stop(self):
@@ -185,7 +205,7 @@ class MainWindow(QMainWindow):
                 return
             self.current.on_leave()
         self.current = self.pages[name]
-        self.stack.setCurrentWidget(self.current)
+        self.stack.setCurrentWidget(self._frames[self.current])
         self.current.on_enter(**kwargs)
         self._sync_nav()
 

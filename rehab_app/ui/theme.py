@@ -40,7 +40,8 @@ def error_color(err: float | None, threshold: float) -> str:
 
 STYLESHEET = f"""
 QWidget {{ font-size: 14px; color: {TEXT}; }}
-QMainWindow, QDialog, QStackedWidget > QWidget#page {{ background: {BG}; }}
+QMainWindow, QDialog, QWidget#page {{ background: {BG}; }}
+QScrollArea {{ background: {BG}; border: none; }}
 QLabel#h1 {{ font-size: 24px; font-weight: 600; }}
 QLabel#h2 {{ font-size: 18px; font-weight: 600; }}
 QLabel#muted {{ color: {MUTED}; }}
