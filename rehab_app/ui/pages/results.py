@@ -16,7 +16,7 @@ from ..hands import hand_phrase
 from ..units import fmt_err, unit_label
 from ..widgets import header_info
 from ..video_player import play_video
-from .base import Page, button, card, heading, muted
+from .base import Page, button, card, delete_session_dialog, heading, muted
 
 
 LEGEND_SIZE = "14pt"
@@ -100,6 +100,8 @@ class ResultsPage(Page):
         top = QHBoxLayout()
         top.addWidget(heading("Results"))
         top.addStretch()
+        top.addWidget(button("Delete session…", "danger", self._delete_session))
+        top.addSpacing(12)
         top.addWidget(button("Export session CSV", slot=self._export_session))
         top.addWidget(button("Export reference CSV", slot=self._export_reference))
         top.addWidget(button("Export all patient data", slot=self._export_patient))
@@ -204,7 +206,7 @@ class ResultsPage(Page):
                     xs = np.concatenate([[a], grid[(grid > a) & (grid < b)], [max(b, a + 0.5)]])
                     self.curve_plot.plot(xs, np.interp(xs, grid, mean_curve),
                                          pen=pg.mkPen(color, width=7, cap=Qt.RoundCap))
-                when = "when the time was up" if a >= 99.5 else f"at {a:.0f} %"
+                when = "at time up" if a >= 99.5 else f"at {a:.0f} %"
                 reached = reps[rep][-1][f"state_{f}"] == "done"
                 kicks.setdefault((rep, when, moved, reached), []).append(f)
                 self.curve_plot.addItem(pg.ScatterPlotItem(
@@ -217,15 +219,18 @@ class ResultsPage(Page):
                                     label="time up", labelOpts={"position": 0.95,
                                                                 "color": theme.MUTED})
         self.curve_plot.setXRange(0, x_max, padding=0.02)
-        lines = []
+        # one line per repetition and outcome, e.g.
+        # "△ Rep 1: glove signalled for pinky at 85 %; index, ring at time up - not moved"
+        per_rep: dict[tuple, list[str]] = {}
         for (rep, when, moved, reached), fingers in sorted(kicks.items()):
-            names = ", ".join(fingers)
+            per_rep.setdefault((rep, moved), []).append(f"{', '.join(fingers)} {when}")
+        lines = []
+        for (rep, moved), parts in sorted(per_rep.items()):
             if moved:
-                lines.append(f"▲ Rep {rep}: {names} - glove took over {when} and moved "
-                             + ("to the end position" if reached else "part of the way"))
+                lines.append(f"▲ Rep {rep}: glove took over {'; '.join(parts)} and moved "
+                             f"the finger{'s' if len(parts) > 1 or ',' in parts[0] else ''}")
             else:
-                lines.append(f"△ Rep {rep}: {names} - glove signalled {when}, but the finger"
-                             f"{'s' if len(fingers) > 1 else ''} did not move"
+                lines.append(f"△ Rep {rep}: glove signalled for {'; '.join(parts)} - not moved"
                              + ("" if glove_connected(s["servo"]) else " (no glove connected)"))
         self.kick_info.setText("<br>".join(lines) if lines else
                                "The glove did not take over in this session.")
@@ -290,6 +295,11 @@ class ResultsPage(Page):
             self.video_row.addWidget(button(label, slot=lambda _=False, p=v["path"], t=label:
                                             play_video(p, t[2:], self)))
         self.video_row.addStretch()
+
+    def _delete_session(self):
+        sid = self._sid()
+        if sid is not None and delete_session_dialog(self, self.ctx, sid):
+            self.on_enter()                       # reload the list; shows the newest session
 
     # ---- export --------------------------------------------------------------
     def _export_session(self):

@@ -1,8 +1,6 @@
 """Patient list: search, add, edit, delete, open."""
 from __future__ import annotations
 
-from pathlib import Path
-
 from PySide6.QtCore import Qt
 from PySide6.QtWidgets import (QAbstractItemView, QCheckBox, QComboBox, QDialog, QDialogButtonBox,
                                QDoubleSpinBox, QFormLayout, QHBoxLayout, QHeaderView, QLabel,
@@ -10,6 +8,7 @@ from PySide6.QtWidgets import (QAbstractItemView, QCheckBox, QComboBox, QDialog,
                                QPlainTextEdit, QTableWidget, QTableWidgetItem, QVBoxLayout)
 
 from ... import config
+from ...data.video import remove_video_files
 from ..widgets import Collapsible, header_info, with_info
 from .base import Page, button, heading, muted
 
@@ -175,8 +174,7 @@ class PatientsPage(Page):
                 self, "Delete patient",
                 f"Delete {p['name']} and ALL their references, sessions and videos?\nThis cannot be undone."
         ) == QMessageBox.Yes:
-            for path in self.ctx.db.delete_patient(pid):
-                Path(path).unlink(missing_ok=True)
+            remove_video_files(self.ctx.db.delete_patient(pid))
             if self.ctx.patient_id == pid:
                 self.ctx.patient_id = None
             self.refresh()

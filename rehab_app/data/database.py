@@ -375,9 +375,16 @@ class Database:
             out.setdefault(r["rep"], r["hand"])
         return out
 
-    def delete_session(self, session_id: int) -> None:
+    def delete_session(self, session_id: int) -> list[str]:
+        """Deletes the session with its per-frame data and video rows. Returns the paths of
+        its repetition videos (the caller deletes the files). The reference it used stays."""
+        paths = [r["path"] for r in self.conn.execute(
+            "SELECT path FROM videos WHERE session_id = ?", (session_id,))]
+        self.conn.execute("DELETE FROM session_frames WHERE session_id = ?", (session_id,))
+        self.conn.execute("DELETE FROM videos WHERE session_id = ?", (session_id,))
         self.conn.execute("DELETE FROM sessions WHERE id = ?", (session_id,))
         self.conn.commit()
+        return paths
 
     # ---- videos ------------------------------------------------------------
     def add_video(self, patient_id: int, kind: str, movement_id: str, path: str,

@@ -658,3 +658,31 @@ def test_emergency_stop_latches_until_cleared():
     link.clear_stop()
     link.send(flex, force=True)
     assert written[-1] == format_line([1] * 5)
+
+
+def test_delete_session_removes_its_data_and_videos_but_keeps_the_reference(tmp_path):
+    from rehab_app.data.video import remove_video_files
+    db = Database(tmp_path / "t.db")
+    pid = db.add_patient("A", "left")
+    ls = LandmarkSet.from_preset("12")
+    rid = db.save_reference(pid, _record(MockEngine(ls), "open_fist"))
+    ref_video = tmp_path / "ref.mp4"
+    ref_video.write_bytes(b"x")
+    db.add_video(pid, "reference", "open_fist", str(ref_video), 1, reference_id=rid)
+    keep = db.create_session(pid, "open_fist", rid, "12", 100, 15, 1)
+    sid = db.create_session(pid, "open_fist", rid, "12", 100, 15, 1)
+    row = (1, 0.5, 10.0, 1.0, 1, 5, 5, 5, 5, 5, 5, 0, *["moving"] * 5, *[0] * 5, "left", *[95] * 5)
+    db.add_frames(sid, [row] * 3)
+    db.add_frames(keep, [row])
+    rep = tmp_path / "rep1.mp4"
+    overlay = tmp_path / "rep1_overlay.mp4"
+    rep.write_bytes(b"x"), overlay.write_bytes(b"x")
+    db.add_video(pid, "session", "open_fist", str(rep), 1, session_id=sid)
+
+    paths = db.delete_session(sid)
+    assert paths == [str(rep)]
+    remove_video_files(paths)
+    assert not rep.exists() and not overlay.exists() and ref_video.exists()
+    assert db.get_session(sid) is None and db.session_frames(sid) == []
+    assert [s["id"] for s in db.list_sessions(pid)] == [keep] and len(db.session_frames(keep)) == 1
+    assert db.get_reference(rid) is not None and len(db.videos_for_reference(rid)) == 1

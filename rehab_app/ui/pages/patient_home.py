@@ -3,7 +3,7 @@ from __future__ import annotations
 
 from PySide6.QtCore import Qt
 from PySide6.QtWidgets import (QAbstractItemView, QFrame, QGridLayout, QHBoxLayout, QHeaderView,
-                               QLabel, QTableWidget, QTableWidgetItem, QVBoxLayout)
+                               QLabel, QMessageBox, QTableWidget, QTableWidgetItem, QVBoxLayout)
 
 from pathlib import Path
 
@@ -13,7 +13,7 @@ from ...data.overlay_video import OverlayBuilder, overlay_path
 from .. import theme
 from ..units import fmt_err
 from ..widgets import VideoClip, header_info
-from .base import Page, button, heading, muted
+from .base import Page, button, delete_session_dialog, heading, muted
 
 
 class MovementCard(QFrame):
@@ -95,6 +95,7 @@ class PatientHomePage(Page):
         col.addWidget(self.sub)
         top.addLayout(col)
         top.addStretch()
+        top.addWidget(button("Delete selected session…", "danger", self._delete_session))
         top.addWidget(button("View results", slot=self._open_results))
 
         lay = QVBoxLayout(self)
@@ -173,6 +174,15 @@ class PatientHomePage(Page):
 
     def _session(self, movement_id):
         self.navigate("setup", movement_id=movement_id)
+
+    def _delete_session(self):
+        items = self.sessions.selectedItems()
+        if not items:
+            QMessageBox.information(self, "Delete session",
+                                    "Select a session in the history table first.")
+            return
+        if delete_session_dialog(self, self.ctx, items[0].data(Qt.UserRole)):
+            self.on_enter()
 
     def _open_results(self, *_):
         items = self.sessions.selectedItems()
