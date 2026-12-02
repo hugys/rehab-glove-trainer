@@ -340,6 +340,10 @@ class LiveSessionPage(Page):
         self._buffer = []
         mean = self._rep_err_sum / self._rep_err_n if self._rep_err_n else float("nan")
         assisted = ", ".join(sorted(self._rep_assisted, key=FINGERS.index)) or "none"
+        unfinished = [f for f in FINGERS if self._prev_states.get(f) not in (None, "done")]
+        if unfinished and not self.ctx.glove_moves_fingers():
+            self._event(f"  Rep {self.rep}: {', '.join(unfinished)} not at the end position when "
+                        f"the time was up - no glove connected, so not assisted", theme.WARN)
         hand = self._tally.label(self.ctx.affected_hand())
         color = theme.BAD if hand.startswith("⚠") else None
         self._event(f"{'▶ ' if video else ''}Rep {self.rep} ({hand}): error "

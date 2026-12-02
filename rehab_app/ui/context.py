@@ -49,6 +49,11 @@ class AppContext:
         """'handheld' or 'stand' (see RehabEngine.camera_mount)."""
         return "stand" if self.db.get_setting("camera_mount", "handheld") == "stand" else "handheld"
 
+    def glove_moves_fingers(self) -> bool:
+        """Something will actually move the fingers when the glove takes over: a connected
+        glove, or the simulated hand (which simulates the glove too)."""
+        return bool(getattr(self.servo, "connected", False)) or self.engine_kind == "mock"
+
     def affected_hand(self) -> str:
         p = self.patient()
         return p["affected_hand"] if p else "left"

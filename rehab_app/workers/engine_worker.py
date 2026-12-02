@@ -225,10 +225,11 @@ class EngineWorker(QThread):
         else:
             # Time is up but a finger has not reached the end position: the engine now
             # assists it, and the repetition runs on until the glove has finished it.
-            elapsed = min(elapsed, job["duration"] + config.ASSIST_FINISH_MAX_S)
+            end = job["duration"] + job["params"].assist_finish_s
+            elapsed = min(elapsed, end)
             frame = self.engine.session_frame(elapsed)
             unfinished = any(s != "done" for s in (frame.assist_state or {}).values())
-            if done and unfinished and elapsed < job["duration"] + config.ASSIST_FINISH_MAX_S:
+            if done and unfinished and elapsed < end:
                 done = False
         if self._recorder is not None:
             self._recorder.write(frame.image, elapsed)

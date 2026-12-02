@@ -38,7 +38,7 @@ from dataclasses import dataclass, field
 
 import numpy as np
 
-from ..config import LandmarkSet
+from ..config import ASSIST_FINISH_MAX_S, LandmarkSet
 
 
 @dataclass
@@ -98,6 +98,9 @@ class SessionParams:
     stall_move_eps_pct: float                # % of hand size (upper limit)
     complete_tol_move_pct: float             # % of each finger's own movement
     start_grace_s: float = 0.0               # no stall judged in the first seconds of a rep
+    # how long a repetition may run on after its time is up while the glove finishes the
+    # movement; 0 = end on time (no glove connected: nothing would move the fingers)
+    assist_finish_s: float = ASSIST_FINISH_MAX_S
 
 
 class RehabEngine(ABC):

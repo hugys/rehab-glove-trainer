@@ -604,3 +604,34 @@ def test_session_asks_for_the_side_the_reference_was_recorded_with():
 def test_glove_connected_from_the_stored_link_status():
     from rehab_app.ui.pages.results import glove_connected
     assert not glove_connected(NullServoLink().status()) and not glove_connected(None)
+
+
+def test_span_gain_tells_a_moved_finger_from_one_that_stayed_put():
+    from rehab_app.ui.pages.results import MOVED_MIN, span_gain
+    x_of = lambda r: 25.0 * r["t_s"]
+    moved = [{"t_s": t, "pos_ring": p} for t, p in [(0, 10), (2, 50), (3, 80), (4, 98)]]
+    assert span_gain(moved, "ring", x_of, 50, 100) == pytest.approx(48)
+    stuck = [{"t_s": t, "pos_ring": p} for t, p in [(0, 10), (2, 50), (3, 51), (4, 50)]]
+    assert span_gain(stuck, "ring", x_of, 50, 100) < MOVED_MIN
+    assert span_gain([{"t_s": 3, "pos_ring": None}], "ring", x_of, 50, 100) is None
+
+
+def test_repetition_ends_on_time_without_a_glove(qtbot=None):
+    """assist_finish_s = 0 (no glove connected): the worker does not extend the repetition."""
+    from rehab_app.workers.engine_worker import EngineWorker
+    ls = LandmarkSet.from_preset("12")
+    eng = MockEngine(ls)
+    ref = _record(eng, "open_fist")
+    w = EngineWorker(eng)
+    done = []
+    w.rep_done.connect(lambda video, duration: done.append(duration))
+    for finish, expected in ((0.0, 4.0), (1.0, None)):
+        params = SessionParams(100, 15, None, 30.0, 4.0, 10.0, assist_finish_s=finish)
+        job = {"kind": "session", "ref": ref, "params": params, "duration": 4.0, "path": None}
+        w._begin_recording(job)
+        job["t0"] -= 4.01                              # the movement time is just over
+        out = w._record_step(job)
+        if expected is not None:
+            assert out is None and done and done[-1] == pytest.approx(expected, abs=0.05)
+        else:
+            assert out is job                          # runs on while the glove finishes

@@ -26,6 +26,16 @@ def glove_connected(servo_status: str | None) -> bool:
     return bool(servo_status) and "not connected" not in servo_status
 
 
+MOVED_MIN = 3.0            # % of the movement: less than this is tracking jitter
+
+
+def span_gain(rows, finger: str, x_of, a: float, b: float) -> float | None:
+    """How far (in % of the movement) the finger got between x = a and x = b in one
+    repetition, from the stored positions; None if they were not stored."""
+    pos = [r[f"pos_{finger}"] for r in rows if a <= x_of(r) <= b and r[f"pos_{finger}"] is not None]
+    return (max(pos) - pos[0]) if pos else None
+
+
 def assist_spans(rows, finger: str, x_of) -> list[tuple[float, float]]:
     """(start, end) on the graph's x axis of every stretch in which the glove was moving
     the finger. rows: one repetition's frames, in time order."""
@@ -57,7 +67,8 @@ class ResultsPage(Page):
         self.curve_legend = QLabel(" &nbsp;&nbsp; ".join(
             [f"<span style='color:{theme.FINGER_COLORS[f]}'>▬</span>&nbsp;{f.capitalize()}"
              for f in FINGERS]
-            + ["▲&nbsp;glove&nbsp;takes&nbsp;over", "<b>▬</b>&nbsp;glove&nbsp;active",
+            + ["▲&nbsp;glove&nbsp;takes&nbsp;over", "<b>▬</b>&nbsp;moved&nbsp;by&nbsp;the&nbsp;glove",
+               "△&nbsp;glove&nbsp;signalled,&nbsp;finger&nbsp;not&nbsp;moved",
                "-&nbsp;-&nbsp;threshold"]))
         self.curve_legend.setStyleSheet("font-size: 17px;")
         self.curve_legend.setWordWrap(True)
@@ -165,7 +176,7 @@ class ResultsPage(Page):
             reps.setdefault(r["rep"], []).append(r)
         x_max = max([100.0] + [x_of(rows[-1]) for rows in reps.values()])
         grid = np.linspace(0, x_max, int(round(x_max)) + 1)
-        kicks: dict[tuple, list[str]] = {}      # (rep, when, seconds, reached) -> fingers
+        kicks: dict[tuple, list[str]] = {}      # (rep, when, moved, reached) -> fingers
         for f in FINGERS:
             curves, spans = [], []
             for rep, rows in reps.items():
@@ -184,36 +195,40 @@ class ResultsPage(Page):
             self.curve_plot.plot(grid, mean_curve, pen=pg.mkPen(color, width=2),
                                  name=f.capitalize())
             for rep, a, b in spans:
-                xs = np.concatenate([[a], grid[(grid > a) & (grid < b)], [max(b, a + 0.5)]])
-                self.curve_plot.plot(xs, np.interp(xs, grid, mean_curve),
-                                     pen=pg.mkPen(color, width=7, cap=Qt.RoundCap))
-            if spans:
-                for rep, a, b in spans:
-                    when = "when the time was up" if a >= 99.5 else f"at {a:.0f} %"
-                    reached = reps[rep][-1][f"state_{f}"] == "done"
-                    kicks.setdefault((rep, when, round((b - a) / 100 * duration, 1), reached),
-                                     []).append(f)
+                # bold only where the finger really moved while the glove was driving it
+                # (a stretch in which it stayed put would be a bold flat line: no glove
+                # connected, or the glove could not move the finger)
+                gain = span_gain(reps[rep], f, x_of, a, b)
+                moved = gain is not None and gain > MOVED_MIN
+                if moved:
+                    xs = np.concatenate([[a], grid[(grid > a) & (grid < b)], [max(b, a + 0.5)]])
+                    self.curve_plot.plot(xs, np.interp(xs, grid, mean_curve),
+                                         pen=pg.mkPen(color, width=7, cap=Qt.RoundCap))
+                when = "when the time was up" if a >= 99.5 else f"at {a:.0f} %"
+                reached = reps[rep][-1][f"state_{f}"] == "done"
+                kicks.setdefault((rep, when, moved, reached), []).append(f)
                 self.curve_plot.addItem(pg.ScatterPlotItem(
-                    x=[a for _, a, _ in spans],
-                    y=[float(np.interp(a, grid, mean_curve)) for _, a, _ in spans],
-                    symbol="t1", size=18, brush=color, pen=pg.mkPen(theme.TEXT, width=1.5),
-                    data=[f"{f.capitalize()}: glove kicked in, rep {rep}" for rep, _, _ in spans],
-                    hoverable=True, tip=lambda x, y, data: data))
+                    x=[a], y=[float(np.interp(a, grid, mean_curve))], symbol="t1", size=18,
+                    brush=color if moved else "w", pen=pg.mkPen(color if not moved else theme.TEXT,
+                                                                width=2)))
         self.curve_plot.addLine(y=thr, pen=pg.mkPen(theme.TEXT, width=1, style=Qt.DashLine))
         if x_max > 100:
             self.curve_plot.addLine(x=100, pen=pg.mkPen(theme.MUTED, width=1, style=Qt.DotLine),
                                     label="time up", labelOpts={"position": 0.95,
                                                                 "color": theme.MUTED})
         self.curve_plot.setXRange(0, x_max, padding=0.02)
-        lines = [f"Rep {rep}: {', '.join(fingers)} - glove took over {when}, active for "
-                 f"{secs:.1f} s, " + ("end position reached" if reached
-                                      else "end position not reached")
-                 for (rep, when, secs, reached), fingers in sorted(kicks.items())]
-        if lines and not glove_connected(s["servo"]):
-            lines.append("No glove was connected in this session, so nothing moved the fingers: "
-                         "the bold stretches show how long the glove would have been driving.")
-        self.kick_info.setText("▲ " + ("<br>".join(lines) if lines else
-                                       "The glove did not take over in this session."))
+        lines = []
+        for (rep, when, moved, reached), fingers in sorted(kicks.items()):
+            names = ", ".join(fingers)
+            if moved:
+                lines.append(f"▲ Rep {rep}: {names} - glove took over {when} and moved "
+                             + ("to the end position" if reached else "part of the way"))
+            else:
+                lines.append(f"△ Rep {rep}: {names} - glove signalled {when}, but the finger"
+                             f"{'s' if len(fingers) > 1 else ''} did not move"
+                             + ("" if glove_connected(s["servo"]) else " (no glove connected)"))
+        self.kick_info.setText("<br>".join(lines) if lines else
+                               "The glove did not take over in this session.")
 
         # --- trend across sessions of the same movement
         # (only sessions in the same units: older sessions were recorded in mm)

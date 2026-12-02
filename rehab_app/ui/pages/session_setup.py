@@ -210,7 +210,10 @@ class SessionSetupPage(Page):
             stall_move_eps_pct=db.get_float("stall_move_eps_pct", config.STALL_MOVE_EPS_PCT),
             complete_tol_move_pct=db.get_float("complete_tol_move_pct",
                                                config.COMPLETE_TOL_MOVE_PCT),
-            start_grace_s=self.grace.value())
+            start_grace_s=self.grace.value(),
+            # without a glove nothing would finish the movement: end the repetition on time
+            assist_finish_s=(config.ASSIST_FINISH_MAX_S if self.ctx.glove_moves_fingers()
+                             else 0.0))
         for k, v in (("last_speed_pct", params.speed_pct), ("last_threshold_move_pct", params.threshold_pct),
                      ("last_reps", self.reps.value()), ("last_stall_s", params.stall_window_s),
                      ("last_grace_s", params.start_grace_s)):
