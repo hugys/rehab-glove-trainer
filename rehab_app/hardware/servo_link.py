@@ -37,13 +37,16 @@ class ServoLink:
         self._last_sent_t = 0.0
         self.last_codes: list[int] = list(HOLD_ALL)
         self.sent = 0
+        # Emergency stop, latched: while set, every command is replaced by "hold" until
+        # clear_stop(). Only a person re-enables the glove, never the session logic.
+        self.stopped = False
 
     def send(self, cmd: dict[str, int] | None, force: bool = False) -> bool:
         """cmd: finger -> +1/-1/0. Returns True if a line was written this call."""
         now = time.monotonic()
         if not force and now - self._last_sent_t < self._min_interval:
             return False
-        codes = codes_from(cmd)
+        codes = list(HOLD_ALL) if self.stopped else codes_from(cmd)
         self._last_sent_t = now
         self.last_codes = codes
         self._write(format_line(codes))
@@ -52,6 +55,16 @@ class ServoLink:
 
     def release_all(self) -> None:
         self.send(None, force=True)
+
+    def emergency_stop(self) -> None:
+        """Stop every motor now and keep them stopped. "Hold" is written three times in
+        case a line is lost; send() keeps repeating it for as long as it is called."""
+        self.stopped = True
+        for _ in range(3):
+            self.send(None, force=True)
+
+    def clear_stop(self) -> None:
+        self.stopped = False
 
     def status(self) -> str:
         return self.name

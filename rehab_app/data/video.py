@@ -28,6 +28,14 @@ def video_path(patient_id: int, stem: str) -> Path:
     return folder / f"{stem}_{datetime.now():%Y%m%d-%H%M%S}.mp4"
 
 
+def remove_video_files(paths) -> None:
+    """Delete recorded videos together with their copies that carry the drawn skeleton."""
+    for path in paths:
+        path = Path(path)
+        path.unlink(missing_ok=True)
+        path.with_name(f"{path.stem}_overlay.mp4").unlink(missing_ok=True)   # see overlay_video
+
+
 class VideoRecorder:
     def __init__(self, path: Path | str, fps: float = config.VIDEO_FPS):
         self.path = Path(path)

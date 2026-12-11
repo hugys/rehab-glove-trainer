@@ -3,7 +3,7 @@ from __future__ import annotations
 
 from typing import Callable
 
-from PySide6.QtWidgets import QFrame, QLabel, QPushButton, QVBoxLayout, QWidget
+from PySide6.QtWidgets import QFrame, QLabel, QMessageBox, QPushButton, QVBoxLayout, QWidget
 
 from ..context import AppContext
 
@@ -35,6 +35,28 @@ class Page(QWidget):
     def on_reference_done(self, ref, videos: list[str]): ...
     def on_rep_done(self, video: str, duration: float): ...
     def on_error(self, msg: str): ...
+
+
+def delete_session_dialog(parent, ctx, session_id: int) -> bool:
+    """Ask, then delete a session with its data and videos. True if it was deleted."""
+    from ...config import MOVEMENTS_BY_ID
+    from ...data.video import remove_video_files
+    s = ctx.db.get_session(session_id)
+    if s is None:
+        return False
+    when = s["started_at"][:16].replace("T", " ")
+    box = QMessageBox(QMessageBox.Warning, "Delete session",
+                      f"Delete the session of {when} ({MOVEMENTS_BY_ID[s['movement_id']].name})?",
+                      QMessageBox.Cancel, parent)
+    box.setInformativeText("Its results and repetition videos are removed for good. The "
+                           "reference it used is kept. This cannot be undone.")
+    delete = box.addButton("Delete session", QMessageBox.DestructiveRole)
+    box.setDefaultButton(QMessageBox.Cancel)
+    box.exec()
+    if box.clickedButton() is not delete:
+        return False
+    remove_video_files(ctx.db.delete_session(session_id))
+    return True
 
 
 def card(*widgets, title: str | None = None, spacing: int = 10,

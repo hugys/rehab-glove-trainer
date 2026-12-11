@@ -1,9 +1,11 @@
 """Clinician main window: top bar navigation + stacked pages."""
 from __future__ import annotations
 
+from PySide6.QtCore import QEvent, Qt
 from PySide6.QtGui import QAction, QKeySequence
-from PySide6.QtWidgets import (QFrame, QHBoxLayout, QLabel, QMainWindow, QMessageBox,
-                               QStackedWidget, QVBoxLayout, QWidget)
+from PySide6.QtWidgets import (QAbstractSpinBox, QApplication, QComboBox, QFrame, QHBoxLayout,
+                               QLabel, QLineEdit, QMainWindow, QMessageBox, QPlainTextEdit,
+                               QScrollArea, QStackedWidget, QTextEdit, QVBoxLayout, QWidget)
 
 from ..config import APP_NAME
 from ..data import export
@@ -18,6 +20,8 @@ from .pages.results import ResultsPage
 from .pages.session_setup import SessionSetupPage
 from .settings_dialog import SettingsDialog
 
+COMPACT_BELOW = 1240       # px: narrower than this, the top bar shows only its buttons
+
 NEEDS_PATIENT = {"home", "reference", "setup", "live", "results"}
 
 
@@ -27,6 +31,7 @@ class MainWindow(QMainWindow):
         self.ctx = ctx
         self.setWindowTitle(f"{APP_NAME} - Clinician")
         self.resize(1400, 900)
+        self.setMinimumSize(760, 520)
 
         self.pages = {
             "patients": PatientsPage(ctx, self.navigate),
@@ -37,8 +42,16 @@ class MainWindow(QMainWindow):
             "results": ResultsPage(ctx, self.navigate),
         }
         self.stack = QStackedWidget()
+        # Each page sits in a scroll area, so the window can be made much smaller than a
+        # page's content (which is taller than a laptop screen for the live session).
+        self._frames = {}
         for p in self.pages.values():
-            self.stack.addWidget(p)
+            frame = QScrollArea()
+            frame.setWidgetResizable(True)
+            frame.setFrameShape(QFrame.NoFrame)
+            frame.setWidget(p)
+            self._frames[p] = frame
+            self.stack.addWidget(frame)
         self.current = None
 
         # ---- top bar
@@ -67,14 +80,34 @@ class MainWindow(QMainWindow):
         badge.setStyleSheet(f"background: {color}; color: white; border-radius: 4px; "
                             "padding: 3px 6px; font-weight: 600; font-size: 12px;")
         bl.addWidget(badge)
+        # dropped from the top bar when the window is narrow, so the buttons (STOP above
+        # all) are never cut off
+        self._bar_extras = (title, self.patient_label, badge)
         bl.addWidget(button("Patient view", slot=self.show_patient_display))
         bl.addWidget(button("Settings", slot=self.open_settings))
+        bl.addSpacing(12)
+        # Emergency stop: on every screen. Space bar does the same during a session.
+        stop = button("■  STOP GLOVE", "stop", self.emergency_stop)
+        stop.setToolTip("Stops all glove motors at once and keeps them stopped until the glove "
+                        "is re-enabled. During a session the space bar does the same.")
+        bl.addWidget(stop)
+
+        # shown while the glove is stopped
+        self.stop_bar = QFrame()
+        self.stop_bar.setObjectName("stopbar")
+        sl = QHBoxLayout(self.stop_bar)
+        sl.setContentsMargins(20, 8, 20, 8)
+        sl.addWidget(QLabel("GLOVE STOPPED - the motors are held and no commands are sent."))
+        sl.addStretch()
+        sl.addWidget(button("Re-enable glove…", slot=self.reenable_glove))
+        self.stop_bar.hide()
 
         central = QWidget()
         cl = QVBoxLayout(central)
         cl.setContentsMargins(0, 0, 0, 0)
         cl.setSpacing(0)
         cl.addWidget(bar)
+        cl.addWidget(self.stop_bar)
         cl.addWidget(self.stack, 1)
         self.setCentralWidget(central)
         self._build_menu()
@@ -90,7 +123,52 @@ class MainWindow(QMainWindow):
         w.rep_done.connect(lambda v, d: self._page_call("on_rep_done", v, d))
         w.error.connect(lambda m: self._page_call("on_error", m))
 
+        if ctx.patient_display:
+            ctx.patient_display.stop_requested.connect(self.emergency_stop)
+        QApplication.instance().installEventFilter(self)
         self.navigate("patients")
+
+    def resizeEvent(self, e):
+        super().resizeEvent(e)
+        roomy = self.width() >= COMPACT_BELOW
+        for w in self._bar_extras:
+            w.setVisible(roomy)
+
+    # ---- emergency stop --------------------------------------------------------
+    def emergency_stop(self):
+        """Stop the glove first, then tidy up the screen."""
+        already = self.ctx.servo.stopped
+        self.ctx.servo.emergency_stop()           # sent again even if already stopped
+        if already:
+            return
+        self.stop_bar.show()
+        if self.current is self.pages["live"]:
+            self.current.on_emergency_stop()
+        if self.ctx.patient_display:
+            self.ctx.patient_display.set_stopped(True)
+
+    def reenable_glove(self):
+        if QMessageBox.question(
+                self, "Re-enable the glove?",
+                "The glove will accept motor commands again.\n\nOnly continue when it is safe "
+                "for the patient.") != QMessageBox.Yes:
+            return
+        self.ctx.servo.clear_stop()
+        self.stop_bar.hide()
+        if self.ctx.patient_display:
+            self.ctx.patient_display.set_stopped(False)
+
+    def eventFilter(self, obj, event):
+        # Space = emergency stop while a session is on screen (not while typing in a field)
+        if (event.type() == QEvent.KeyPress and event.key() == Qt.Key_Space
+                and not event.isAutoRepeat() and self.current is self.pages["live"]
+                and QApplication.activeModalWidget() is None
+                and not isinstance(QApplication.focusWidget(),
+                                   (QLineEdit, QTextEdit, QPlainTextEdit, QAbstractSpinBox,
+                                    QComboBox))):
+            self.emergency_stop()
+            return True
+        return super().eventFilter(obj, event)
 
     def _build_menu(self):
         m = self.menuBar().addMenu("&File")
@@ -127,7 +205,7 @@ class MainWindow(QMainWindow):
                 return
             self.current.on_leave()
         self.current = self.pages[name]
-        self.stack.setCurrentWidget(self.current)
+        self.stack.setCurrentWidget(self._frames[self.current])
         self.current.on_enter(**kwargs)
         self._sync_nav()
 

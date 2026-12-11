@@ -40,7 +40,8 @@ def error_color(err: float | None, threshold: float) -> str:
 
 STYLESHEET = f"""
 QWidget {{ font-size: 14px; color: {TEXT}; }}
-QMainWindow, QDialog, QStackedWidget > QWidget#page {{ background: {BG}; }}
+QMainWindow, QDialog, QWidget#page {{ background: {BG}; }}
+QScrollArea {{ background: {BG}; border: none; }}
 QLabel#h1 {{ font-size: 24px; font-weight: 600; }}
 QLabel#h2 {{ font-size: 18px; font-weight: 600; }}
 QLabel#muted {{ color: {MUTED}; }}
@@ -56,6 +57,11 @@ QPushButton#primary {{ background: {ACCENT}; color: white; border: none; font-we
 QPushButton#primary:hover {{ background: {ACCENT_DARK}; }}
 QPushButton#primary:disabled {{ background: #9dbcf0; }}
 QPushButton#danger {{ color: {BAD}; }}
+QPushButton#stop {{ background: {BAD}; color: white; border: 2px solid #8f1f1f;
+                   border-radius: 8px; font-weight: 800; font-size: 16px; padding: 8px 18px; }}
+QPushButton#stop:hover {{ background: #b93030; }}
+QFrame#stopbar {{ background: {BAD}; }}
+QFrame#stopbar QLabel {{ color: white; font-weight: 700; font-size: 16px; }}
 QPushButton#nav {{ border: none; background: transparent; padding: 6px 10px; color: {MUTED}; }}
 QPushButton#nav:checked {{ color: {ACCENT}; font-weight: 600; border-bottom: 2px solid {ACCENT}; }}
 QLineEdit, QComboBox, QSpinBox, QDoubleSpinBox, QTextEdit, QPlainTextEdit {{
